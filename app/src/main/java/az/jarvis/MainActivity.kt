@@ -1,0 +1,274 @@
+package az.jarvis
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+
+    companion object {
+        const val EXTRA_LISTEN = "listen"
+    }
+
+    private lateinit var logView: TextView
+    private lateinit var statusView: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var input: EditText
+    private lateinit var wakeSwitch: Switch
+
+    private var tts: TextToSpeech? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var brain: JarvisBrain? = null
+    private var brainKey = ""
+    private var busy = false
+    private var listenOnResume = false
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        logView = findViewById(R.id.log)
+        statusView = findViewById(R.id.status)
+        scroll = findViewById(R.id.scroll)
+        input = findViewById(R.id.input)
+        wakeSwitch = findViewById(R.id.wakeSwitch)
+
+        tts = TextToSpeech(this, this)
+
+        findViewById<Button>(R.id.micButton).setOnClickListener { startListening() }
+        findViewById<Button>(R.id.sendButton).setOnClickListener { sendTyped() }
+        findViewById<Button>(R.id.settingsButton).setOnClickListener { showSettings() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) { sendTyped(); true } else false
+        }
+
+        wakeSwitch.isChecked = WakeWordService.instance != null
+        wakeSwitch.setOnCheckedChangeListener { _, on ->
+            if (on) startWakeService() else stopService(Intent(this, WakeWordService::class.java))
+        }
+
+        askPermissions()
+        if (Prefs.geminiKey(this).isBlank()) showSettings()
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_LISTEN, false) == true) {
+            i.removeExtra(EXTRA_LISTEN)
+            if (Build.VERSION.SDK_INT >= 27) { // kilid ekranının üstündə açıl
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            }
+            listenOnResume = true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        wakeSwitch.isChecked = WakeWordService.instance != null
+        if (listenOnResume) {
+            listenOnResume = false
+            main.postDelayed({ startListening() }, 400)
+        }
+    }
+
+    // ---------- Səs çıxışı ----------
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) return
+        val t = tts ?: return
+        // Azərbaycan səsi yoxdursa, ən yaxın dil türkcədir
+        if (t.setLanguage(Locale("az", "AZ")) < 0) t.setLanguage(Locale("tr", "TR"))
+        t.setSpeechRate(1.0f)
+        t.setPitch(0.9f)
+    }
+
+    private fun speak(text: String) {
+        val clean = text.replace(Regex("[*#_`]"), "")
+        tts?.speak(clean.take(3900), TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+    }
+
+    // ---------- Səs girişi ----------
+
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            askPermissions(); return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setStatus("Bu telefonda səs tanıma yoxdur (Google proqramını yeniləyin)"); return
+        }
+        WakeWordService.instance?.pause()
+        tts?.stop()
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = setStatus("🎙 Dinləyirəm...")
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() = setStatus("Emal edirəm...")
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                override fun onError(error: Int) {
+                    WakeWordService.instance?.resume()
+                    setStatus("Eşitmədim, ser. Yenidən cəhd edin.")
+                }
+
+                override fun onResults(results: Bundle?) {
+                    WakeWordService.instance?.resume()
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (text.isNullOrBlank()) setStatus("Eşitmədim, ser.") else handleCommand(text)
+                }
+            })
+            startListening(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "az-AZ")
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            )
+        }
+    }
+
+    private fun sendTyped() {
+        val t = input.text.toString().trim()
+        if (t.isNotEmpty()) {
+            input.setText("")
+            handleCommand(t)
+        }
+    }
+
+    // ---------- Düşünmə ----------
+
+    private fun handleCommand(text: String) {
+        val key = Prefs.geminiKey(this)
+        if (key.isBlank()) { showSettings(); return }
+        if (busy) { setStatus("Bir saniyə, ser, əvvəlki əmr üzərində işləyirəm."); return }
+        val config = key + "|" + Prefs.model(this)
+        if (brain == null || brainKey != config) {
+            brain = JarvisBrain(applicationContext, key, Prefs.model(this))
+            brainKey = config
+        }
+
+        addLog("Siz", text)
+        setStatus("Düşünürəm...")
+        busy = true
+        val b = brain!!
+        Thread {
+            val reply = try {
+                b.ask(text)
+            } catch (e: Exception) {
+                "Bağışlayın, ser, xəta baş verdi: ${e.message}"
+            }
+            runOnUiThread {
+                busy = false
+                addLog("Jarvis", reply)
+                setStatus("Hazıram, ser.")
+                speak(reply)
+            }
+        }.start()
+    }
+
+    private fun addLog(who: String, text: String) {
+        logView.append("$who: $text\n\n")
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun setStatus(s: String) {
+        statusView.text = s
+    }
+
+    // ---------- İcazələr və ayarlar ----------
+
+    private fun askPermissions() {
+        val wanted = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CONTACTS
+        )
+        if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
+        val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+    }
+
+    private fun startWakeService() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            wakeSwitch.isChecked = false
+            askPermissions()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this,
+                "Jarvis-in özü açıla bilməsi üçün \"Digər proqramların üzərində göstər\" icazəsini verin",
+                Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        if (!VoskModel.isReady(this)) {
+            Toast.makeText(this, "İlk dəfə səs modeli yüklənir (~40 MB), bir az gözləyin", Toast.LENGTH_LONG).show()
+        }
+        startForegroundService(Intent(this, WakeWordService::class.java))
+    }
+
+    private fun showSettings() {
+        fun field(hint: String, value: String, secret: Boolean) = EditText(this).apply {
+            this.hint = hint
+            setText(value)
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else InputType.TYPE_CLASS_TEXT
+        }
+        val name = field("Sizə necə müraciət etsin? (məs. ser, Rəşad bəy)", Prefs.userName(this), false)
+        val key = field("Gemini API açarı (pulsuz, aistudio.google.com)", Prefs.geminiKey(this), true)
+        val model = field("Model (boş qoysanız: ${Prefs.DEFAULT_MODEL})", Prefs.model(this), false)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(name); addView(key); addView(model)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Ayarlar")
+            .setView(box)
+            .setPositiveButton("Yadda saxla") { _, _ ->
+                Prefs.save(this, key.text.toString(), model.text.toString(), name.text.toString())
+                Toast.makeText(this, "Yadda saxlandı", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("WhatsApp avtomatik göndərmə") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .show()
+    }
+
+    override fun onDestroy() {
+        recognizer?.destroy()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}

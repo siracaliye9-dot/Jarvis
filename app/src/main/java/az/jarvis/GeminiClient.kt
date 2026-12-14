@@ -1,0 +1,45 @@
+package az.jarvis
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Google Gemini API ilə əlaqə (Jarvis-in "beyni", pulsuz plan). */
+class GeminiClient(private val apiKey: String, private val model: String) {
+
+    fun send(system: String, contents: JSONArray, functions: JSONArray): JSONObject {
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+            .put("contents", contents)
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functions)))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 16000).put("temperature", 0.7))
+
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 30_000
+        conn.readTimeout = 240_000 // oyun yazmaq bir az vaxt ala bilər
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("x-goog-api-key", apiKey)
+
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code == 429) throw IOException("pulsuz limit bir anlıq doldu, bir dəqiqə sonra yenidən deyin")
+            if (code !in 200..299) {
+                val msg = runCatching {
+                    JSONObject(text).getJSONObject("error").getString("message")
+                }.getOrDefault(text)
+                throw IOException("($code) $msg")
+            }
+            return JSONObject(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#FF070B14</color>
+    <color name="panel">#FF101826</color>
+    <color name="arc">#FF00D4FF</color>
+    <color name="text">#FFE6F7FF</color>
+    <color name="muted">#FF7FA3B8</color>
+</resources>

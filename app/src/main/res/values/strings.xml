@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Jarvis</string>
+    <string name="accessibility_description">Jarvis bu icazə ilə WhatsApp-da hazırladığı mesajın \"Göndər\" düyməsini sizin əvəzinizə basır. Başqa heç nə oxumur və etmir.</string>
+</resources>
