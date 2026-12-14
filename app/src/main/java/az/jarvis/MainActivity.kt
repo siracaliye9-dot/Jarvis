@@ -46,6 +46,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var input: EditText
     private lateinit var wakeSwitch: Switch
     private lateinit var orb: ArcReactorView
+    private lateinit var liveText: TextView
 
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
@@ -65,6 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         input = findViewById(R.id.input)
         wakeSwitch = findViewById(R.id.wakeSwitch)
         orb = findViewById(R.id.orb)
+        liveText = findViewById(R.id.liveText)
         orb.setOnClickListener { startListening() }
 
         // Google-un keyfiyyətli səs mühərrikini üstün tuturuq
@@ -180,6 +182,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "az-AZ")
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "az-AZ")
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Sizi dinləyirəm, ser")
 
     /** Samsung-da standart səs tanıyıcı Samsung-unku ola bilər; Google-unkunu üstün tuturuq. */
@@ -199,7 +202,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     orb.mode = ArcReactorView.Mode.LISTENING
-                    setStatus("DİNLƏYİRƏM, SER...")
+                    setStatus("DİNLƏYİRƏM, DANIŞIN...")
+                    showLive("…")
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {
@@ -211,7 +215,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     orb.mode = ArcReactorView.Mode.THINKING
                     setStatus("EMAL EDİRƏM...")
                 }
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!t.isNullOrBlank()) showLive("“$t”")
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
 
                 override fun onError(error: Int) {
@@ -236,7 +243,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onResults(results: Bundle?) {
                     WakeWordService.instance?.resume()
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (text.isNullOrBlank()) setStatus("Eşitmədim, ser.") else handleCommand(text)
+                    if (text.isNullOrBlank()) { hideLive(); setStatus("Eşitmədim, ser.") }
+                    else { showLive("“$text”"); handleCommand(text) }
                 }
             })
             startListening(speechIntent())
@@ -319,8 +327,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (myId != requestId) return@runOnUiThread // köhnə, ləğv olunmuş sorğu
                 busy = false
                 main.removeCallbacks(ticker)
+                hideLive()
                 addLog("Jarvis", reply)
-                setStatus("HAZIRAM, SER")
+                setStatus("HAZIRAM")
                 orb.mode = ArcReactorView.Mode.IDLE
                 speak(reply)
             }
@@ -341,10 +350,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
+    private fun showLive(t: String) {
+        liveText.visibility = android.view.View.VISIBLE
+        liveText.text = t
+    }
+
+    private fun hideLive() {
+        liveText.visibility = android.view.View.GONE
+    }
+
     private fun setStatus(s: String) {
         statusView.text = s
         if (!busy && (s.startsWith("Eşitmədim") || s.startsWith("Mikrofon") || s.startsWith("Səs tanıma işləmir"))) {
             orb.mode = ArcReactorView.Mode.IDLE
+            hideLive()
         }
     }
 

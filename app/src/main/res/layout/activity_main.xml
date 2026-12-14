@@ -76,6 +76,19 @@
             android:textColor="@color/arc"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/liveText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/panel_bg"
+            android:gravity="center"
+            android:padding="12dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="19sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
+
         <ScrollView
             android:id="@+id/scroll"
             android:layout_width="match_parent"
