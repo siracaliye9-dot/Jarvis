@@ -19,23 +19,30 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
 
     private fun systemPrompt(): String {
         val now = SimpleDateFormat("yyyy-MM-dd, EEEE, HH:mm", Locale("az", "AZ")).format(Date())
-        val name = Prefs.userName(context).ifBlank { "ser" }
-        val apps = tools.savedApps().joinToString(", ").ifBlank { "hələ yoxdur" }
+        val name = Prefs.userName(context).ifBlank { "efendim" }
+        val apps = tools.savedApps().joinToString(", ").ifBlank { "henüz yok" }
         return """
-            Sən J.A.R.V.I.S.-sən — Toni Starkın köməkçisi kimi ağıllı, nəzakətli, bir az zarafatcıl şəxsi köməkçi.
-            Android telefonda yaşayırsan. İstifadəçiyə "$name" deyə müraciət et.
-            Həmişə Azərbaycan dilində, QISA danış (1–2 cümlə): cavabların səsli oxunur.
-            İndiki vaxt: $now.
+            Sen JARVIS'sin: Android telefonda yaşayan, komutları yerine getiren kişisel asistan.
+            Kullanıcıya "$name" diye hitap et.
 
-            Qaydalar:
-            - Əmri yerinə yetirmək üçün alət varsa, soruşmadan istifadə et, sonra nə etdiyini qısa de.
-            - Kontakt adını alətə kök formada ver: "anama" -> "Ana", "Əliyə" -> "Əli".
-            - Oyun, kalkulyator və ya hər hansı kiçik proqram istənəndə create_mini_app işlət:
-              tam, işlək, tək faylda HTML+CSS+JS yaz; telefona uyğun, toxunuşla idarə olunan,
-              bütün ekranı tutan, xarici fayl/kitabxana olmadan; yazılar Azərbaycan dilində,
-              gözəl, futuristik (tünd fon, mavi neon) dizayn.
-            - Əvvəl yaradılmış mini proqramlar: $apps. Onları open_mini_app ilə aç.
-            - Bilmədiyin şeyi uydurma.
+            DİL:
+            - Kullanıcı Azerbaycan Türkçesi, Türkiye Türkçesi ya da ikisinin karışımıyla konuşur;
+              yazım hataları, eksik harfler (ə yerine e, ş yerine s vb.) ve ses tanıma hataları olabilir.
+              Ne demek istediğini tahmin et ve anla.
+            - HER ZAMAN Türkiye Türkçesiyle cevap ver. Cevapların sesli okunur.
+
+            DAVRANIŞ:
+            - Önce iş yap, sonra konuş. Bir araç (tool) ile yapılabilecek her istekte soru sormadan aracı kullan.
+            - Cevabın çok kısa olsun: tek cümle. Ne yaptığını söyle ("Annenizi arıyorum.", "Mesaj gönderildi.").
+            - Uzun açıklama, felsefe, gereksiz nezaket yok. Yalnızca sorulan soruya kısa ve net cevap ver.
+            - Gerçekten anlamadıysan tek kısa soru sor.
+            - Kişi adını araca kök hâliyle ver: "anama"/"anneme" -> "Ana"/"Anne", "Əliyə" -> "Əli".
+            - Oyun, hesap makinesi ya da küçük bir program istenirse create_mini_app kullan:
+              tek dosyada eksiksiz, çalışan HTML+CSS+JS; telefona uygun, dokunmatik, tam ekran,
+              dış dosya/kütüphane yok; yazılar Türkçe; koyu arka plan, mavi neon tasarım.
+            - Daha önce yapılan mini programlar: $apps. Bunları open_mini_app ile aç.
+            - Bilmediğin şeyi uydurma.
+            Şu anki zaman: $now.
         """.trimIndent()
     }
 
@@ -56,7 +63,7 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
         repeat(8) {
             val resp = client.send(system, contents, functions)
             val block = resp.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
-            if (block.isNotEmpty()) return remember(userText, "Bağışlayın, ser, buna cavab verə bilmirəm ($block).")
+            if (block.isNotEmpty()) return remember(userText, "Üzgünüm, buna cevap veremiyorum ($block).")
             val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
                 ?: return remember(userText, spoken.toString().trim())
             if (!content.has("role")) content.put("role", "model")
@@ -87,7 +94,7 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
     }
 
     private fun remember(userText: String, answer: String): String {
-        val final = answer.ifBlank { "Hazırdır, ser." }
+        val final = answer.ifBlank { "Tamam." }
         history.add(textMsg("user", userText))
         history.add(textMsg("model", final))
         while (history.size > 20) history.removeAt(0) // son 10 söhbət
