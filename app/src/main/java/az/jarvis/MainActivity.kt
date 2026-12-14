@@ -174,10 +174,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (wake != null) {
             wake.pause()
             // "Jarvis" dinləyicisi mikrofonu tam buraxsın deyə bir az gözləyirik
-            main.postDelayed({ startRecognizer() }, 700)
+            main.postDelayed({ startRecognizer() }, 1100)
         } else {
             startRecognizer()
         }
+        retries = 0
+    }
+
+    private var retries = 0
+
+    private fun errorText(code: Int) = when (code) {
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "İnternet zəifdir"
+        SpeechRecognizer.ERROR_AUDIO -> "Mikrofon başqa proqram tərəfindən tutulub"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Səs tanıma məşğuldur"
+        SpeechRecognizer.ERROR_CLIENT -> "Səs tanıma xətası"
+        else -> "Səs tanıma xətası"
     }
 
     private fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -235,10 +246,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             setStatus("Mikrofon icazəsi yoxdur.")
                             askPermissions()
                         }
-                        else -> {
-                            // Səssiz tanıyıcı alınmadı: Google-un səs pəncərəsi ilə yenidən cəhd
-                            setStatus("Səs tanıma xətası ($error), başqa üsulla cəhd edirəm...")
+                        12, 13 -> {
+                            // Bu dil səssiz rejimdə dəstəklənmir: yalnız onda Google pəncərəsi
+                            setStatus("Dil dəstəklənmir ($error), Google pəncərəsi açılır...")
                             fallbackListen()
+                        }
+                        else -> {
+                            if (retries < 2) {
+                                // Mikrofon hələ azad olmayıb və s.: səssizcə yenidən cəhd
+                                retries++
+                                setStatus("◉ BİR AN...")
+                                main.postDelayed({ startRecognizer() }, 900L * retries)
+                            } else {
+                                WakeWordService.instance?.resume()
+                                orb.mode = ArcReactorView.Mode.IDLE
+                                hideLive()
+                                setStatus("${errorText(error)} ($error). Yenidən toxunun.")
+                            }
                         }
                     }
                 }
