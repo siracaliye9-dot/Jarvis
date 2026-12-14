@@ -22,8 +22,44 @@ class GeminiClient(private val apiKey: String, private val model: String) {
         return post(body)
     }
 
+    private class HttpError(val code: Int, msg: String) : IOException(msg)
+
+    /**
+     * Google serverləri yüklü olanda (503) bir neçə dəfə yenidən cəhd edir,
+     * limit dolanda (429) və ya alınmayanda ehtiyat modelə keçir.
+     */
     private fun post(body: JSONObject): JSONObject {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val models = listOf(model, "gemini-flash-latest", "gemini-flash-lite-latest").distinct()
+        var last: Exception? = null
+        for (m in models) {
+            for (attempt in 0 until 3) {
+                try {
+                    return postOnce(m, body)
+                } catch (e: HttpError) {
+                    last = e
+                    when (e.code) {
+                        500, 502, 503, 504 -> Thread.sleep(1200L * (attempt + 1)) // yenidən cəhd
+                        429, 404 -> break // bu modelin limiti/özü yoxdur: növbəti modelə
+                        else -> throw e
+                    }
+                } catch (e: java.net.SocketTimeoutException) {
+                    last = e
+                    break
+                }
+            }
+        }
+        val code = (last as? HttpError)?.code
+        throw IOException(
+            when (code) {
+                429 -> "pulsuz limit bir anlıq doldu, bir dəqiqə sonra yenidən deyin"
+                500, 502, 503, 504 -> "Google serverləri hazırda çox yüklüdür, bir az sonra yenidən cəhd edin"
+                else -> last?.message ?: "naməlum xəta"
+            }
+        )
+    }
+
+    private fun postOnce(useModel: String, body: JSONObject): JSONObject {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$useModel:generateContent")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.doOutput = true
@@ -31,18 +67,16 @@ class GeminiClient(private val apiKey: String, private val model: String) {
         conn.readTimeout = 90_000
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("x-goog-api-key", apiKey)
-
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code == 429) throw IOException("pulsuz limit bir anlıq doldu, bir dəqiqə sonra yenidən deyin")
             if (code !in 200..299) {
                 val msg = runCatching {
                     JSONObject(text).getJSONObject("error").getString("message")
                 }.getOrDefault(text)
-                throw IOException("($code) $msg")
+                throw HttpError(code, "($code) $msg")
             }
             return JSONObject(text)
         } finally {

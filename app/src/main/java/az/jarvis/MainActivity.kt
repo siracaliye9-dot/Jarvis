@@ -372,6 +372,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 "Bağışlayın, ser, serverdən cavab gəlmədi. İnternet və ya VPN-i yoxlayın."
             } catch (e: java.net.UnknownHostException) {
                 "İnternet bağlantısı yoxdur, ser."
+            } catch (e: java.io.IOException) {
+                "Bağışlayın, ${e.message}."
             } catch (e: Throwable) {
                 "Bağışlayın, ser, xəta: ${e.javaClass.simpleName}: ${e.message}"
             }
