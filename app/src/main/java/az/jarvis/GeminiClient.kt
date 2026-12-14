@@ -50,3 +50,38 @@ class GeminiClient(private val apiKey: String, private val model: String) {
         }
     }
 
+    private fun textOf(resp: JSONObject, fallback: String): String {
+        val parts = resp.optJSONArray("candidates")?.optJSONObject(0)
+            ?.optJSONObject("content")?.optJSONArray("parts") ?: return fallback
+        return (0 until parts.length())
+            .mapNotNull { parts.getJSONObject(it).optString("text").takeIf { t -> t.isNotBlank() } }
+            .joinToString(" ").ifBlank { fallback }
+    }
+
+    /** Google axtarışı ilə canlı, aktual məlumat tapır. */
+    fun search(query: String): String {
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text",
+                    "Google'da ara ve güncel, doğru cevabı Türkçe, kısa (en fazla 4 cümle) ver: $query")))))
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        return textOf(post(body), "sonuç bulunamadı")
+    }
+
+    /** Şəkli görüb izah edir. */
+    fun describe(imageB64: String, question: String): String {
+        val contents = JSONArray().put(
+            JSONObject().put("role", "user").put(
+                "parts", JSONArray()
+                    .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", imageB64)))
+                    .put(JSONObject().put("text", question))
+            )
+        )
+        val resp = send(
+            "Sen bir görme asistanısın. Fotoğraftakileri Türkçe, net ve kısa (2-4 cümle) anlat: " +
+                "nesneleri tanımla, ne işe yaradıklarını açıkla, yazı varsa oku. Emin değilsen tahminini söyle.",
+            contents, JSONArray()
+        )
+        return textOf(resp, "anlaşılamadı")
+    }
+}
