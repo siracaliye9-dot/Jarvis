@@ -68,7 +68,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         wakeSwitch = findViewById(R.id.wakeSwitch)
         orb = findViewById(R.id.orb)
         liveText = findViewById(R.id.liveText)
-        orb.setOnClickListener { startListening() }
+        orb.setOnClickListener {
+            // danışırsa və ya düşünürsə — toxunuş dayandırır
+            if (busy || tts?.isSpeaking == true || orb.mode == ArcReactorView.Mode.LISTENING) stopAll()
+            else startListening()
+        }
+        findViewById<Button>(R.id.stopButton).apply {
+            setOnClickListener { stopAll() }
+            setOnLongClickListener { shutdown(); true }
+        }
 
         // Google-un keyfiyyətli səs mühərrikini üstün tuturuq
         val googleTts = "com.google.android.tts"
@@ -118,6 +126,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             listenOnResume = false
             main.postDelayed({ startListening() }, 400)
         }
+    }
+
+    // ---------- Dayandırmaq ----------
+
+    /** Danışığı, dinləməni və gedən sorğunu dərhal dayandırır. */
+    private fun stopAll() {
+        tts?.stop()
+        recognizer?.cancel()
+        requestId++ // gedən sorğunun cavabı gəlsə belə göstərilməyəcək
+        busy = false
+        main.removeCallbacks(ticker)
+        WakeWordService.instance?.resume()
+        orb.level = 0f
+        orb.mode = ArcReactorView.Mode.IDLE
+        hideLive()
+        setStatus("▮ DURDURULDU — uzun basın: tamamen kapat")
+    }
+
+    /** Jarvis-i tamamilə bağlayır: arxa plan dinləməsi də dayanır. */
+    private fun shutdown() {
+        stopAll()
+        stopService(Intent(this, WakeWordService::class.java))
+        wakeSwitch.isChecked = false
+        Toast.makeText(this, "Jarvis tamamen kapatıldı", Toast.LENGTH_SHORT).show()
+        finishAndRemoveTask()
     }
 
     // ---------- Səs çıxışı ----------
@@ -345,7 +378,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private val stopWords = setOf("dur", "sus", "dayan", "stop", "kes", "yeter", "bəsdir", "besdir", "kifayət", "kifayet")
+
     private fun handleCommand(text: String) {
+        if (text.trim().lowercase().trimEnd('.', '!') in stopWords) { stopAll(); return }
         val key = Prefs.geminiKey(this)
         if (key.isBlank()) { showSettings(); return }
         if (busy && System.currentTimeMillis() - busySince < 100_000) {

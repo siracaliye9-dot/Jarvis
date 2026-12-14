@@ -31,6 +31,7 @@ class WakeWordService : Service(), RecognitionListener {
         private const val CHANNEL = "jarvis_wake"
         private const val TAG = "WakeWord"
         private const val RATE = 16000f
+        const val ACTION_STOP = "az.jarvis.STOP"
     }
 
     private var model: Model? = null
@@ -65,7 +66,14 @@ class WakeWordService : Service(), RecognitionListener {
         }.start()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
 
     private fun notification(text: String): Notification {
         val open = PendingIntent.getActivity(
@@ -77,6 +85,12 @@ class WakeWordService : Service(), RecognitionListener {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(
+                null, "Dayandır",
+                PendingIntent.getService(this, 1,
+                    Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
+                    PendingIntent.FLAG_IMMUTABLE)
+            ).build())
             .build()
     }
 

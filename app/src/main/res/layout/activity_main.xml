@@ -50,6 +50,16 @@
             </LinearLayout>
 
             <Button
+                android:id="@+id/stopButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_ghost"
+                android:text="⏻"
+                android:textColor="#FFFF5A6E"
+                android:textSize="20sp" />
+
+            <Button
                 android:id="@+id/settingsButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
