@@ -15,6 +15,16 @@ android {
         versionName = "1.0"
     }
 
+    // Sabit imza: yeni versiyalar köhnənin üstünə quraşdırıla bilsin
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("jarvis-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
