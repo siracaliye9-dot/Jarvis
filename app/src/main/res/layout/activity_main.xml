@@ -1,104 +1,150 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="@color/bg"
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp">
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.2"
-            android:text="J.A.R.V.I.S."
-            android:textColor="@color/arc"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/settingsButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="⚙"
-            android:textSize="20sp" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
-        android:fontFamily="monospace"
-        android:text="Hazıram, ser."
-        android:textColor="@color/muted"
-        android:textSize="14sp" />
-
-    <ScrollView
-        android:id="@+id/scroll"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@color/panel"
-        android:padding="12dp">
-
-        <TextView
-            android:id="@+id/log"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="4dp"
-            android:textColor="@color/text"
-            android:textIsSelectable="true"
-            android:textSize="16sp" />
-    </ScrollView>
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-    <Switch
-        android:id="@+id/wakeSwitch"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Daim hazır ol (&quot;Jarvis&quot; deyəndə oyan)"
-        android:textColor="@color/text" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.25"
+                    android:shadowColor="@color/arc"
+                    android:shadowRadius="12"
+                    android:text="J.A.R.V.I.S."
+                    android:textColor="@color/arc"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/input"
-            android:layout_width="0dp"
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="JUST A RATHER VERY INTELLIGENT SYSTEM"
+                    android:textColor="@color/muted"
+                    android:textSize="9sp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/settingsButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/btn_ghost"
+                android:text="⚙"
+                android:textColor="@color/arc"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <az.jarvis.ArcReactorView
+            android:id="@+id/orb"
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:layout_marginTop="8dp"
+            android:clickable="true"
+            android:contentDescription="Danışmaq üçün toxunun"
+            android:focusable="true" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:letterSpacing="0.05"
+            android:text="SİSTEMLƏR HAZIRDIR"
+            android:textColor="@color/arc"
+            android:textSize="13sp" />
+
+        <ScrollView
+            android:id="@+id/scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:hint="Yazın və ya mikrofona basın"
-            android:imeOptions="actionSend"
-            android:inputType="text"
-            android:textColor="@color/text"
-            android:textColorHint="@color/muted" />
+            android:background="@drawable/panel_bg"
+            android:padding="14dp">
 
-        <Button
-            android:id="@+id/sendButton"
-            android:layout_width="wrap_content"
+            <TextView
+                android:id="@+id/log"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/text"
+                android:textIsSelectable="true"
+                android:textSize="15sp" />
+        </ScrollView>
+
+        <Switch
+            android:id="@+id/wakeSwitch"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="➤" />
-    </LinearLayout>
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Daim hazır ol — &quot;Jarvis&quot; de"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
 
-    <Button
-        android:id="@+id/micButton"
-        android:layout_width="match_parent"
-        android:layout_height="72dp"
-        android:layout_marginTop="8dp"
-        android:backgroundTint="@color/arc"
-        android:text="🎙  DANIŞ"
-        android:textColor="@color/bg"
-        android:textSize="20sp"
-        android:textStyle="bold" />
-</LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/input"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@drawable/input_bg"
+                android:hint="Əmr yazın..."
+                android:imeOptions="actionSend"
+                android:inputType="text"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:textColor="@color/text"
+                android:textColorHint="@color/muted" />
+
+            <Button
+                android:id="@+id/sendButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/btn_ghost"
+                android:text="➤"
+                android:textColor="@color/arc" />
+
+            <Button
+                android:id="@+id/micButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/btn_arc"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:text="🎙 DANIŞ"
+                android:textColor="@color/bg"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -16,6 +16,12 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -39,6 +45,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var wakeSwitch: Switch
+    private lateinit var orb: ArcReactorView
 
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
@@ -57,6 +64,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll = findViewById(R.id.scroll)
         input = findViewById(R.id.input)
         wakeSwitch = findViewById(R.id.wakeSwitch)
+        orb = findViewById(R.id.orb)
+        orb.setOnClickListener { startListening() }
 
         tts = TextToSpeech(this, this)
 
@@ -112,6 +121,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (t.setLanguage(Locale("az", "AZ")) < 0) t.setLanguage(Locale("tr", "TR"))
         t.setSpeechRate(1.0f)
         t.setPitch(0.9f)
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                main.post { orb.mode = ArcReactorView.Mode.SPEAKING }
+            }
+            override fun onDone(utteranceId: String?) {
+                main.post { if (orb.mode == ArcReactorView.Mode.SPEAKING) orb.mode = ArcReactorView.Mode.IDLE }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                main.post { if (orb.mode == ArcReactorView.Mode.SPEAKING) orb.mode = ArcReactorView.Mode.IDLE }
+            }
+        })
     }
 
     private fun speak(text: String) {
@@ -162,11 +183,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         recognizer?.destroy()
         recognizer = createRecognizer().apply {
             setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = setStatus("🎙 Dinləyirəm, danışın...")
+                override fun onReadyForSpeech(params: Bundle?) {
+                    orb.mode = ArcReactorView.Mode.LISTENING
+                    setStatus("DİNLƏYİRƏM, SER...")
+                }
                 override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    orb.level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() = setStatus("Emal edirəm...")
+                override fun onEndOfSpeech() {
+                    orb.level = 0f
+                    orb.mode = ArcReactorView.Mode.THINKING
+                    setStatus("EMAL EDİRƏM...")
+                }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
 
@@ -236,7 +266,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun run() {
             if (!busy) return
             val sec = (System.currentTimeMillis() - busySince) / 1000
-            setStatus("Düşünürəm... ${sec} san.")
+            setStatus("DÜŞÜNÜRƏM... ${sec}s")
             main.postDelayed(this, 1000)
         }
     }
@@ -257,6 +287,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         busy = true
         busySince = System.currentTimeMillis()
         val myId = ++requestId
+        orb.mode = ArcReactorView.Mode.THINKING
         main.removeCallbacks(ticker)
         main.post(ticker)
         val b = brain!!
@@ -275,19 +306,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 busy = false
                 main.removeCallbacks(ticker)
                 addLog("Jarvis", reply)
-                setStatus("Hazıram, ser.")
+                setStatus("HAZIRAM, SER")
+                orb.mode = ArcReactorView.Mode.IDLE
                 speak(reply)
             }
         }.start()
     }
 
     private fun addLog(who: String, text: String) {
-        logView.append("$who: $text\n\n")
+        val jarvis = who == "Jarvis"
+        val label = if (jarvis) "◆ JARVIS" else "▸ SİZ"
+        val line = SpannableString("$label\n$text\n\n")
+        val labelColor = if (jarvis) 0xFF00D4FF.toInt() else 0xFF7FA3B8.toInt()
+        line.setSpan(ForegroundColorSpan(labelColor), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        line.setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (jarvis) {
+            line.setSpan(ForegroundColorSpan(0xFFBFF3FF.toInt()), label.length, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        logView.append(line)
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun setStatus(s: String) {
         statusView.text = s
+        if (!busy && (s.startsWith("Eşitmədim") || s.startsWith("Mikrofon") || s.startsWith("Səs tanıma işləmir"))) {
+            orb.mode = ArcReactorView.Mode.IDLE
+        }
     }
 
     // ---------- İcazələr və ayarlar ----------
