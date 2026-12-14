@@ -40,6 +40,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.13.1")
     // "Jarvis" oyanma sözü: Vosk (pulsuz, açıq mənbəli, internetsiz işləyir)
     implementation("com.alphacephei:vosk-android:0.3.47@aar")
     implementation("net.java.dev.jna:jna:5.13.0@aar")

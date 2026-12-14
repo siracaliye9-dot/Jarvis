@@ -38,6 +38,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     companion object {
         const val EXTRA_LISTEN = "listen"
         private const val REQ_SPEECH = 42
+        private const val REQ_CAMERA = 43
     }
 
     private lateinit var logView: TextView
@@ -86,8 +87,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (on) startWakeService() else stopService(Intent(this, WakeWordService::class.java))
         }
 
+        CameraBridge.host = this
         askPermissions()
         if (Prefs.geminiKey(this).isBlank()) showSettings()
+        if (savedInstanceState == null) bootSequence()
         handleIntent(intent)
     }
 
@@ -202,7 +205,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     orb.mode = ArcReactorView.Mode.LISTENING
-                    setStatus("DİNLƏYİRƏM, DANIŞIN...")
+                    setStatus("◉ DİNLİYORUM...")
                     showLive("…")
                 }
                 override fun onBeginningOfSpeech() {}
@@ -213,7 +216,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onEndOfSpeech() {
                     orb.level = 0f
                     orb.mode = ArcReactorView.Mode.THINKING
-                    setStatus("EMAL EDİRƏM...")
+                    setStatus("◈ İŞLENİYOR...")
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -261,9 +264,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // ---------- Kamera (görmə) ----------
+
+    private var pendingPhoto: java.io.File? = null
+
+    fun launchCamera(file: java.io.File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "az.jarvis.files", file)
+            val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            pendingPhoto = file
+            setStatus("◉ GÖRÜNTÜ BEKLENİYOR — FOTOĞRAF ÇEKİN")
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_CAMERA)
+        } catch (e: Exception) {
+            CameraBridge.done(null)
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_CAMERA) {
+            CameraBridge.done(if (resultCode == RESULT_OK) pendingPhoto else null)
+            pendingPhoto = null
+            return
+        }
         if (requestCode != REQ_SPEECH) return
         WakeWordService.instance?.resume()
         val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -287,8 +314,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val ticker = object : Runnable {
         override fun run() {
             if (!busy) return
+            if (pendingPhoto != null) { main.postDelayed(this, 1000); return }
             val sec = (System.currentTimeMillis() - busySince) / 1000
-            setStatus("DÜŞÜNÜRƏM... ${sec}s")
+            setStatus("◈ DÜŞÜNÜYORUM · ${sec}s")
             main.postDelayed(this, 1000)
         }
     }
@@ -329,12 +357,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 main.removeCallbacks(ticker)
                 hideLive()
                 addLog("Jarvis", reply)
-                setStatus("HAZIRAM")
+                setStatus("▮ HAZIR")
                 orb.mode = ArcReactorView.Mode.IDLE
                 speak(reply)
             }
         }.start()
     }
+
+    private var logBase: CharSequence = ""
+    private var typeToken = 0
 
     private fun addLog(who: String, text: String) {
         val jarvis = who == "Jarvis"
@@ -346,8 +377,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (jarvis) {
             line.setSpan(ForegroundColorSpan(0xFFBFF3FF.toInt()), label.length, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        logView.append(line)
-        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        typewrite(line, if (jarvis) 2 else line.length)
+    }
+
+    private fun bootSequence() {
+        val boot = SpannableString(
+            "> nöral çekirdek başlatılıyor...\n> ses modülleri: aktif\n> görme modülü: aktif\n" +
+                "> bağlantı kuruldu.\n> merhaba. emrinizi bekliyorum.\n\n"
+        )
+        boot.setSpan(ForegroundColorSpan(0xFF3F7F99.toInt()), 0, boot.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        boot.setSpan(android.text.style.TypefaceSpan("monospace"), 0, boot.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        typewrite(boot, 1)
+    }
+
+    /** Sətri hərf-hərf yazır — "canlı düşünən" effekti. */
+    private fun typewrite(line: CharSequence, perTick: Int) {
+        val base = logBase
+        logBase = android.text.SpannableStringBuilder(base).append(line)
+        val token = ++typeToken
+        var n = 0
+        val r = object : Runnable {
+            override fun run() {
+                if (token != typeToken) return
+                n = minOf(line.length, n + perTick)
+                logView.text = android.text.SpannableStringBuilder(base).append(line.subSequence(0, n))
+                scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                if (n < line.length) main.postDelayed(this, 16)
+            }
+        }
+        if (perTick >= line.length) { logView.text = logBase; scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) } }
+        else main.post(r)
     }
 
     private fun showLive(t: String) {
@@ -427,6 +486,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        if (CameraBridge.host === this) CameraBridge.host = null
         recognizer?.destroy()
         tts?.shutdown()
         super.onDestroy()

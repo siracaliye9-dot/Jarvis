@@ -34,6 +34,10 @@ class ToolExecutor(private val ctx: Context) {
         .put(tool("play_video", "YouTube-da video axtarıb açır.",
             mapOf("query" to "Nə axtarılsın"), listOf("query")))
         .put(tool("record_video", "Kameranı video çəkmə rejimində açır.", mapOf(), listOf()))
+        .put(tool("web_search", "İnternette Google ile canlı arama yapar: haberler, hava durumu, döviz, fiyatlar, maç skorları, güncel olaylar, bilmediğin her şey.",
+            mapOf("query" to "Aranacak şey"), listOf("query")))
+        .put(tool("look", "Kamerayı açar, kullanıcı fotoğraf çeker, sen fotoğrafa bakıp anlatırsın. 'Önümdekini göster/anlat', 'bu ne', 'etrafıma bak', 'şunu oku' gibi isteklerde kullan.",
+            mapOf("question" to "Fotoğrafla ilgili ne sorulduğu (ör. 'Bu nesne nedir, ne işe yarar?')"), listOf()))
         .put(tool("take_photo", "Kameranı şəkil çəkmə rejimində açır.", mapOf(), listOf()))
         .put(tool("open_app", "Telefonda quraşdırılmış proqramı adına görə açır (Instagram, Telegram, Kamera...).",
             mapOf("name" to "Proqramın adı"), listOf("name")))
@@ -76,6 +80,8 @@ class ToolExecutor(private val ctx: Context) {
                 Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(input.getString("query")))),
                 "YouTube açıldı")
             "record_video" -> launch(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA), "Kamera video rejimində açıldı")
+            "web_search" -> "Arama sonucu: " + (searcher?.invoke(input.getString("query")) ?: "arama yapılamadı")
+            "look" -> look(input.optString("question").ifBlank { "Ne görüyorsun? Kısaca anlat." })
             "take_photo" -> launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Kamera açıldı")
             "open_app" -> openApp(input.getString("name"))
             "open_url" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse(input.getString("url"))), "Link açıldı")
@@ -113,7 +119,7 @@ class ToolExecutor(private val ctx: Context) {
     private var lastCandidates: List<String> = emptyList()
 
     private fun norm(s: String) = s.lowercase(java.util.Locale.ROOT)
-        .replace('ə', 'e').replace('ı', 'i').replace('i̇', 'i').replace('ş', 's').replace('ç', 'c')
+        .replace('ə', 'e').replace('ı', 'i').replace("i̇", "i").replace('ş', 's').replace('ç', 'c')
         .replace('ğ', 'g').replace('ö', 'o').replace('ü', 'u').replace('x', 'h').replace('q', 'g')
         .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
 
@@ -231,6 +237,36 @@ class ToolExecutor(private val ctx: Context) {
         }
         WhatsAppSendService.pendingUntil = 0
         return "WhatsApp quraşdırılmayıb"
+    }
+
+    // ---------- Görmə (kamera + süni intellekt) ----------
+
+    /** JarvisBrain tərəfindən verilir: (base64 şəkil, sual) -> izah */
+    var vision: ((String, String) -> String)? = null
+    var searcher: ((String) -> String)? = null
+
+    private fun look(question: String): String {
+        val file = CameraBridge.capture() ?: return "Fotoğraf çekilmedi (kullanıcı vazgeçti ya da kamera açılmadı)"
+        val b64 = encodeImage(file) ?: return "Fotoğraf okunamadı"
+        return try {
+            "Fotoğrafta görülen: " + (vision?.invoke(b64, question) ?: "analiz edilemedi")
+        } catch (e: Exception) {
+            "Görüntü analiz edilemedi: ${e.message}"
+        }
+    }
+
+    private fun encodeImage(file: File): String? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1280) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(
+            file.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        bmp.recycle()
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     // ---------- Musiqi, proqramlar, fənər ----------

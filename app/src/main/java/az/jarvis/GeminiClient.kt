@@ -13,9 +13,16 @@ class GeminiClient(private val apiKey: String, private val model: String) {
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             .put("contents", contents)
-            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functions)))
             .put("generationConfig", JSONObject().put("maxOutputTokens", 16000).put("temperature", 0.7))
 
+        if (functions.length() > 0) {
+            body.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functions)))
+        }
+
+        return post(body)
+    }
+
+    private fun post(body: JSONObject): JSONObject {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
@@ -42,4 +49,4 @@ class GeminiClient(private val apiKey: String, private val model: String) {
             conn.disconnect()
         }
     }
-}
+

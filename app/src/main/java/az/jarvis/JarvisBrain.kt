@@ -14,7 +14,10 @@ import java.util.Locale
 class JarvisBrain(private val context: Context, apiKey: String, model: String) {
 
     private val client = GeminiClient(apiKey, model)
-    private val tools = ToolExecutor(context)
+    private val tools = ToolExecutor(context).also { t ->
+        t.vision = { img, q -> client.describe(img, q) }
+        t.searcher = { q -> client.search(q) }
+    }
     private val history = mutableListOf<JSONObject>() // yalnız mətn, söhbət yaddaşı
 
     private fun systemPrompt(): String {
@@ -23,7 +26,11 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
         val facts = Memory.all(context).joinToString("\n") { "- $it" }.ifBlank { "- (henüz bir şey yok)" }
         val apps = tools.savedApps().joinToString(", ").ifBlank { "henüz yok" }
         return """
-            Sen JARVIS'sin: Android telefonda yaşayan, komutları yerine getiren kişisel asistan.
+            Sen JARVIS'sin: Tony Stark'ın asistanı gibi zeki, sezgili, hafif esprili, son derece yetenekli
+            kişisel yapay zekâ. Android telefonda yaşıyorsun; görebilir (look), internette arayabilir (web_search),
+            arayabilir, mesaj atabilir, uygulama açabilir, program yazabilir ve kullanıcıyı hatırlarsın.
+            Sıradan bir sohbet robotu gibi değil, gerçek bir asistan gibi davran: proaktif ol, bağlamı kullan,
+            kullanıcının ne istediğini sezip doğrudan yap.
             Kullanıcıya "$name" diye hitap et.
 
             DİL:
@@ -53,10 +60,14 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
             - Uzun açıklama, felsefe, gereksiz nezaket yok. Yalnızca sorulan soruya kısa ve net cevap ver.
             - Gerçekten anlamadıysan tek kısa soru sor.
             - Kişi adını araca kök hâliyle ver: "anama"/"anneme" -> "Ana"/"Anne", "Əliyə" -> "Əli".
+            - Kullanıcı önündeki/etrafındaki bir şeyi görmeni, tanımlamanı, okumanı isterse
+              ("bu ne", "önümdekini anlat", "şuna bak") look aracını kullan; sonra sonucu kısaca anlat.
             - Oyun, hesap makinesi ya da küçük bir program istenirse create_mini_app kullan:
               tek dosyada eksiksiz, çalışan HTML+CSS+JS; telefona uygun, dokunmatik, tam ekran,
               dış dosya/kütüphane yok; yazılar Türkçe; koyu arka plan, mavi neon tasarım.
             - Daha önce yapılan mini programlar: $apps. Bunları open_mini_app ile aç.
+            - Güncel olan ya da emin olmadığın her şey için (haber, hava, fiyat, skor, kişi, olay) önce web_search kullan.
+              Asla "bilgim güncel değil" deme; ara ve söyle.
             - Bilmediğin şeyi uydurma.
             Şu anki zaman: $now.
         """.trimIndent()
