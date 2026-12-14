@@ -229,10 +229,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     // ---------- Düşünmə ----------
 
+    private var busySince = 0L
+    private var requestId = 0
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!busy) return
+            val sec = (System.currentTimeMillis() - busySince) / 1000
+            setStatus("Düşünürəm... ${sec} san.")
+            main.postDelayed(this, 1000)
+        }
+    }
+
     private fun handleCommand(text: String) {
         val key = Prefs.geminiKey(this)
         if (key.isBlank()) { showSettings(); return }
-        if (busy) { setStatus("Bir saniyə, ser, əvvəlki əmr üzərində işləyirəm."); return }
+        if (busy && System.currentTimeMillis() - busySince < 100_000) {
+            setStatus("Bir saniyə, ser, əvvəlki əmr üzərində işləyirəm."); return
+        }
         val config = key + "|" + Prefs.model(this)
         if (brain == null || brainKey != config) {
             brain = JarvisBrain(applicationContext, key, Prefs.model(this))
@@ -240,17 +254,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         addLog("Siz", text)
-        setStatus("Düşünürəm...")
         busy = true
+        busySince = System.currentTimeMillis()
+        val myId = ++requestId
+        main.removeCallbacks(ticker)
+        main.post(ticker)
         val b = brain!!
         Thread {
             val reply = try {
                 b.ask(text)
-            } catch (e: Exception) {
-                "Bağışlayın, ser, xəta baş verdi: ${e.message}"
+            } catch (e: java.net.SocketTimeoutException) {
+                "Bağışlayın, ser, serverdən cavab gəlmədi. İnternet və ya VPN-i yoxlayın."
+            } catch (e: java.net.UnknownHostException) {
+                "İnternet bağlantısı yoxdur, ser."
+            } catch (e: Throwable) {
+                "Bağışlayın, ser, xəta: ${e.javaClass.simpleName}: ${e.message}"
             }
             runOnUiThread {
+                if (myId != requestId) return@runOnUiThread // köhnə, ləğv olunmuş sorğu
                 busy = false
+                main.removeCallbacks(ticker)
                 addLog("Jarvis", reply)
                 setStatus("Hazıram, ser.")
                 speak(reply)

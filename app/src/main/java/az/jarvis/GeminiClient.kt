@@ -20,8 +20,8 @@ class GeminiClient(private val apiKey: String, private val model: String) {
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.doOutput = true
-        conn.connectTimeout = 30_000
-        conn.readTimeout = 240_000 // oyun yazmaq bir az vaxt ala bilər
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 90_000
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("x-goog-api-key", apiKey)
 

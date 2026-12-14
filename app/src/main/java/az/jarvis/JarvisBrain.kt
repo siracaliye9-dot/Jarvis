@@ -55,6 +55,8 @@ class JarvisBrain(private val context: Context, apiKey: String, model: String) {
 
         repeat(8) {
             val resp = client.send(system, contents, functions)
+            val block = resp.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+            if (block.isNotEmpty()) return remember(userText, "Bağışlayın, ser, buna cavab verə bilmirəm ($block).")
             val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
                 ?: return remember(userText, spoken.toString().trim())
             if (!content.has("role")) content.put("role", "model")
