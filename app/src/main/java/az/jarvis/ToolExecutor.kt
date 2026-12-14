@@ -48,6 +48,10 @@ class ToolExecutor(private val ctx: Context) {
         .put(tool("create_mini_app", "Yeni oyun və ya kiçik proqram yaradıb dərhal ekranda açır.",
             mapOf("name" to "Qısa ad (məs. 'Köstəbək oyunu')",
                 "html" to "Tam, tək faylda işlək HTML sənədi (CSS və JS daxil)"), listOf("name", "html")))
+        .put(tool("remember", "Kullanıcı hakkında kalıcı olarak hatırlanacak bir bilgiyi kaydeder (ör. 'annesi rehberde Mama diye kayıtlı', 'Tarkan sever', 'adı Rəşad').",
+            mapOf("fact" to "Kısa bilgi cümlesi"), listOf("fact")))
+        .put(tool("forget", "Hatırlanan bir bilgiyi siler.",
+            mapOf("fact" to "Silinecek bilginin bir parçası"), listOf("fact")))
         .put(tool("open_mini_app", "Əvvəl yaradılmış oyunu/proqramı açır.",
             mapOf("name" to "Proqramın adı"), listOf("name")))
 
@@ -87,6 +91,8 @@ class ToolExecutor(private val ctx: Context) {
             "flashlight" -> torch(input.optString("on", "true").contains("true"))
             "create_mini_app" -> createMiniApp(input.getString("name"), input.getString("html"))
             "open_mini_app" -> openMiniApp(input.getString("name"))
+            "remember" -> { Memory.add(ctx, input.getString("fact")); "Kaydedildi" }
+            "forget" -> if (Memory.remove(ctx, input.getString("fact"))) "Silindi" else "Böyle bir bilgi yok"
             else -> "Naməlum alət: $name"
         }
     } catch (e: Exception) {
@@ -104,37 +110,94 @@ class ToolExecutor(private val ctx: Context) {
 
     // ---------- Kontaktlar və zəng ----------
 
-    /** Adı kontaktlarda axtarır. Qaytarır: (ad, nömrə) və ya null. */
+    private var lastCandidates: List<String> = emptyList()
+
+    private fun norm(s: String) = s.lowercase(java.util.Locale.ROOT)
+        .replace('ə', 'e').replace('ı', 'i').replace('i̇', 'i').replace('ş', 's').replace('ç', 'c')
+        .replace('ğ', 'g').replace('ö', 'o').replace('ü', 'u').replace('x', 'h').replace('q', 'g')
+        .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
+
+    private fun lev(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]; d[0] = i
+            for (j in 1..b.length) {
+                val tmp = d[j]
+                d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
+                prev = tmp
+            }
+        }
+        return d[b.length]
+    }
+
+    private fun sim(a: String, b: String): Double =
+        if (a.isEmpty() || b.isEmpty()) 0.0 else 1.0 - lev(a, b).toDouble() / maxOf(a.length, b.length)
+
+    /** Səs tanıma adı korlasa belə, ən çox bənzəyən kontaktı tapır. */
+    private fun score(query: String, contact: String): Double {
+        val q = norm(query); val c = norm(contact)
+        if (q.isEmpty() || c.isEmpty()) return 0.0
+        if (q == c) return 1.0
+        if (q.length >= 3 && c.contains(q)) return 0.95
+        var best = sim(q, c)
+        for (qw in q.split(' ')) for (cw in c.split(' ')) {
+            if (qw.length < 2 || cw.length < 2) continue
+            best = maxOf(best, when {
+                qw == cw -> 0.92
+                cw.length >= 3 && qw.startsWith(cw) -> 0.88   // "anama" -> "ana"
+                qw.length >= 3 && cw.startsWith(qw) -> 0.85
+                else -> sim(qw, cw) * 0.92
+            })
+        }
+        return best
+    }
+
+    private fun allContacts(): List<Pair<String, String>> {
+        val list = mutableListOf<Pair<String, String>>()
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val n = c.getString(0) ?: continue
+                val num = c.getString(1) ?: continue
+                list += n to num
+            }
+        }
+        return list.distinctBy { it.first }
+    }
+
+    /** Adı kontaktlarda axtarır. Qaytarır: (ad, nömrə) və ya null (bənzərlər lastCandidates-də). */
     private fun findContact(query: String): Pair<String, String>? {
+        lastCandidates = emptyList()
         if (query.count { it.isDigit() } >= 5) return query to query
         if (!granted(Manifest.permission.READ_CONTACTS)) return null
-        val q = query.trim()
-        // "Əlinin" kimi şəkilçili formalar üçün sonundan hərf ataraq yenidən axtarırıq
-        var len = q.length
-        while (len >= 3) {
-            val part = q.substring(0, len)
-            ctx.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER),
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
-                arrayOf("%$part%"), null
-            )?.use { c -> if (c.moveToFirst()) return c.getString(0) to c.getString(1) }
-            len--
-            if (len < q.length - 3) break
-        }
+        val ranked = allContacts().map { it to score(query, it.first) }.sortedByDescending { it.second }
+        val top = ranked.firstOrNull() ?: return null
+        val second = ranked.getOrNull(1)?.second ?: 0.0
+        // aydın qalib varsa — birbaşa onu seçirik
+        if (top.second >= 0.80 || (top.second >= 0.62 && top.second - second >= 0.15)) return top.first
+        lastCandidates = ranked.filter { it.second >= 0.40 }.take(4).map { it.first.first }
         return null
     }
 
+    private fun notFound(contact: String): String {
+        if (!granted(Manifest.permission.READ_CONTACTS)) return "Rehber izni verilmemiş"
+        return if (lastCandidates.isNotEmpty())
+            "'$contact' tam bulunamadı. Benzer kişiler: ${lastCandidates.joinToString()}. " +
+                "Kullanıcıya bunlardan hangisini kastettiğini kısaca sor."
+        else "'$contact' adlı kişi rehberde yok. Kullanıcıya kimi kastettiğini sor."
+    }
+
     private fun call(contact: String): String {
-        val (name, number) = findContact(contact)
-            ?: return if (!granted(Manifest.permission.READ_CONTACTS)) "Kontaktlara icazə verilməyib"
-            else "'$contact' adlı kontakt tapılmadı"
+        val (name, number) = findContact(contact) ?: return notFound(contact)
         val uri = Uri.parse("tel:" + Uri.encode(number))
         return if (granted(Manifest.permission.CALL_PHONE)) {
-            launch(Intent(Intent.ACTION_CALL, uri), "$name ($number) zəng edilir")
+            launch(Intent(Intent.ACTION_CALL, uri), "$name ($number) aranıyor")
         } else {
-            launch(Intent(Intent.ACTION_DIAL, uri), "$name nömrəsi yığıldı, zəng icazəsi olmadığı üçün düyməni istifadəçi basmalıdır")
+            launch(Intent(Intent.ACTION_DIAL, uri), "$name numarası çevrildi, arama izni olmadığı için kullanıcı tuşa basmalı")
         }
     }
 
@@ -153,7 +216,7 @@ class ToolExecutor(private val ctx: Context) {
     }
 
     private fun whatsapp(contact: String, message: String): String {
-        val (name, number) = findContact(contact) ?: return "'$contact' adlı kontakt tapılmadı"
+        val (name, number) = findContact(contact) ?: return notFound(contact)
         val url = "https://api.whatsapp.com/send?phone=${intlNumber(number)}&text=${Uri.encode(message)}"
         WhatsAppSendService.pendingUntil = System.currentTimeMillis() + 20_000
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
