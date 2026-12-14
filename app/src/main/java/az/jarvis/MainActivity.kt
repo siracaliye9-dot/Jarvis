@@ -67,7 +67,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         orb = findViewById(R.id.orb)
         orb.setOnClickListener { startListening() }
 
-        tts = TextToSpeech(this, this)
+        // Google-un keyfiyyətli səs mühərrikini üstün tuturuq
+        val googleTts = "com.google.android.tts"
+        val hasGoogleTts = runCatching { packageManager.getPackageInfo(googleTts, 0) }.isSuccess
+        tts = if (hasGoogleTts) TextToSpeech(this, this, googleTts) else TextToSpeech(this, this)
 
         findViewById<Button>(R.id.micButton).setOnClickListener { startListening() }
         findViewById<Button>(R.id.sendButton).setOnClickListener { sendTyped() }
@@ -117,10 +120,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
         val t = tts ?: return
-        // Azərbaycan səsi yoxdursa, ən yaxın dil türkcədir
-        if (t.setLanguage(Locale("az", "AZ")) < 0) t.setLanguage(Locale("tr", "TR"))
-        t.setSpeechRate(1.0f)
-        t.setPitch(0.9f)
+        // Səliqəli türk səsi: ən yüksək keyfiyyətli tr-TR səsini seçirik
+        t.setLanguage(Locale("tr", "TR"))
+        val best = runCatching {
+            t.voices?.filter {
+                it.locale.language == "tr" &&
+                    !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+            }?.maxWithOrNull(compareBy({ it.quality }, { if (it.name.contains("male", true) && !it.name.contains("female", true)) 1 else 0 }))
+        }.getOrNull()
+        if (best != null) t.voice = best
+        t.setSpeechRate(0.95f)
+        t.setPitch(0.95f)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 main.post { orb.mode = ArcReactorView.Mode.SPEAKING }
@@ -136,7 +146,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
+        // Azərbaycan hərflərini türk səsinin düzgün oxuyacağı formaya salırıq
         val clean = text.replace(Regex("[*#_`]"), "")
+            .replace('ə', 'e').replace('Ə', 'E')
+            .replace('x', 'h').replace('X', 'H')
+            .replace('q', 'g').replace('Q', 'G')
         tts?.speak(clean.take(3900), TextToSpeech.QUEUE_FLUSH, null, "jarvis")
     }
 
